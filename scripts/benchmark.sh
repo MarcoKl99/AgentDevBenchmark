@@ -661,6 +661,11 @@ for judge_model in "${JUDGE_MODELS[@]}"; do
   esac
 done
 
+# The task directory is a git-ignored working area, populated from the
+# challenge's init state before every run. Create it if a fresh clone does not
+# have it yet, so the benchmark can be started straight from a clone.
+mkdir -p "$TASK_DIR"
+
 TASK_DIR_ABS="$(cd "$TASK_DIR" && pwd -P)"
 RESULTS_DIR="$(dirname "$TASK_DIR_ABS")/results"
 # Challenge name (the task directory's parent) selects the init state and the

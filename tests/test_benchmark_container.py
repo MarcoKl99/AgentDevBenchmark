@@ -180,6 +180,24 @@ def test_container_mode_invokes_docker(env: dict) -> None:
         assert trace[-1]["cost"] == 0.42
 
 
+def test_missing_task_dir_is_created(env: dict) -> None:
+    """A fresh clone has no task directory; the harness must create it."""
+    task_dir = env["repo"] / CHALLENGE / "task"
+    shutil.rmtree(task_dir)
+    assert not task_dir.exists()
+
+    _write_exec(
+        env["bin"] / "docker",
+        "#!/usr/bin/env bash\n"
+        + _MOCK_HEADER
+        + 'printf \'{"type":"step_finish","part":{"type":"step-finish","cost":0.0}}\\n\'\n'
+        "exit 0\n",
+    )
+    r = run_benchmark(env, "-n", "1", str(task_dir), "ollama/m1")
+    assert r.returncode == 0, r.stderr
+    assert task_dir.is_dir()
+
+
 def test_exported_credentials_reach_the_container(env: dict) -> None:
     """A credential in the shell environment (e.g. after `source .env`) is forwarded."""
     _write_exec(
