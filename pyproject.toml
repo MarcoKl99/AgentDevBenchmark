@@ -1,0 +1,40 @@
+# Benchmark tooling: result visualization and confidence-interval processing.
+#
+# The interpreter is pinned to the security-patched CPython 3.13.18 build via
+# .python-version. Setup:
+#   uv sync                  # create .venv and install the locked dependencies
+#   uv run pytest            # run the tests
+#   uv run python scripts/plot_results.py
+#   uv run python scripts/process_results.py <model-results-dir>
+
+[project]
+name = "agentic-coding-benchmark"
+version = "0.1.0"
+description = "Benchmark suite for evaluating local and cloud AI coding agents on realistic software engineering tasks."
+license = "MIT"
+requires-python = ">=3.13"
+dependencies = [
+    "matplotlib>=3.9",
+    "scipy>=1.14",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+]
+
+[tool.pytest.ini_options]
+# Only the tooling tests under tests/; the app tests inside the task/init-state
+# trees are the benchmark target's own tests and must not be collected here.
+testpaths = ["tests"]
+
+[tool.uv]
+# Not a distributable package: the repository only holds tooling scripts.
+package = false
+
+[tool.uv.workspace]
+# The benchmark task directories are transient, self-contained projects created
+# by the agents. Exclude them so `uv init` inside them never registers them as
+# workspace members of this tooling project (which would otherwise break
+# `uv run` once the task directory is reset).
+exclude = ["*/task"]

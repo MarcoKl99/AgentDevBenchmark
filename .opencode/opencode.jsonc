@@ -1,0 +1,70 @@
+{
+  // Guardrail for coding agents working in this repository: never read the real
+  // .env, and never probe the environment for secrets. The policy is stated in
+  // AGENTS.md; this file enforces it.
+  //
+  // Enforcement lives in `policies` (`tool.use`) rather than only in
+  // `permissions`: a global `permissions` allow is appended after project rules
+  // and would override them, while a `tool.use` deny runs after every rule and
+  // saved approval and cannot be lifted by an agent. The `permissions` block
+  // mirrors the file rules so the intent is also visible at the permission layer.
+  "$schema": "https://opencode.ai/config.json",
+
+  "permissions": [
+    { "action": "read", "resource": "*.env", "effect": "deny" },
+    { "action": "read", "resource": "*.env.*", "effect": "deny" },
+    { "action": "read", "resource": "*.env.example", "effect": "allow" },
+
+    { "action": "shell", "resource": "env *", "effect": "deny" },
+    { "action": "shell", "resource": "printenv *", "effect": "deny" },
+    { "action": "shell", "resource": "export", "effect": "deny" },
+    { "action": "shell", "resource": "export -p *", "effect": "deny" },
+    { "action": "shell", "resource": "declare *", "effect": "deny" },
+    { "action": "shell", "resource": "typeset *", "effect": "deny" },
+    { "action": "shell", "resource": "compgen -v*", "effect": "deny" },
+    { "action": "shell", "resource": "set", "effect": "deny" },
+    { "action": "shell", "resource": "cat /proc/*environ*", "effect": "deny" },
+    { "action": "shell", "resource": "ps e*", "effect": "deny" },
+    { "action": "shell", "resource": "ps -E*", "effect": "deny" },
+    { "action": "shell", "resource": "docker inspect *", "effect": "deny" },
+    { "action": "shell", "resource": "docker exec *", "effect": "deny" },
+    { "action": "shell", "resource": "opencode auth export *", "effect": "deny" },
+    { "action": "shell", "resource": "security find-*", "effect": "deny" },
+    { "action": "shell", "resource": "*zsh_history*", "effect": "deny" },
+    { "action": "shell", "resource": "*bash_history*", "effect": "deny" }
+  ],
+
+  "policies": [
+    // Secret files: never read or edit them; only .env.example is allowed.
+    // The allow after the denies lifts the broader deny for the example file.
+    { "action": "tool.use", "resource": "read:*.env", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:*.env.*", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:*.env.example", "effect": "allow" },
+    { "action": "tool.use", "resource": "edit:*.env", "effect": "deny" },
+    { "action": "tool.use", "resource": "edit:*.env.*", "effect": "deny" },
+    { "action": "tool.use", "resource": "edit:*.env.example", "effect": "allow" },
+
+    // Environment dumps.
+    { "action": "tool.use", "resource": "shell:env *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:printenv *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:export", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:export -p *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:declare *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:typeset *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:compgen -v*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:set", "effect": "deny" },
+
+    // Process environment and container introspection.
+    { "action": "tool.use", "resource": "shell:cat /proc/*environ*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:ps e*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:ps -E*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:docker inspect *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:docker exec *", "effect": "deny" },
+
+    // Credential stores and shell history.
+    { "action": "tool.use", "resource": "shell:opencode auth export *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:security find-*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*zsh_history*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*bash_history*", "effect": "deny" }
+  ]
+}
