@@ -6,7 +6,7 @@ model, each an autonomous implement followed by an independent two-judge
 
 | | |
 |---|---|
-| Task | [`01-catalog-api/task`](01-catalog-api/task) |
+| Task | [`TASK.md`](TASK.md) |
 | Judge panel | `deepinfra/zai-org/GLM-5.3#high`, `deepinfra/deepseek-ai/DeepSeek-V4.1-Flash-1214#high` |
 | Score range | 0–100 (weighted criteria, see the [README](README.md)) |
 | Runs per model | 10 (bf16 reference arms: 5; bf16 Qwen 4: 2) |
