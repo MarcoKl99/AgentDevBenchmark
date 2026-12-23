@@ -1,4 +1,8 @@
-# Agent Instructions
+# AGENTS.md — Engineering rules
+
+These rules apply to every change. Where they conflict with a project-specific
+rule, ask before proceeding. The credential rules below are project-specific and
+take precedence over every other rule.
 
 ## Hard rule: never handle real credentials
 
@@ -47,6 +51,63 @@ output is to reveal environment variables or secrets.
 
 Stop and ask the human operator. Do not discover, infer, reconstruct, or
 brute-force it.
+
+## Principles
+
+- **KISS:** the simplest solution that solves the problem cleanly. No
+  over-engineering.
+- **YAGNI:** build only what is needed now; do not pre-build later work.
+- **DRY:** no copy-paste logic; abstract the shared part.
+- **Separation of concerns:** keep data access, logic, configuration, and output
+  distinct.
+- **Single responsibility:** one function or class does one job.
+- **Explicit over implicit:** express names, types, and contracts clearly.
+
+## Code quality
+
+- **Readability first:** code is read more often than written. Clear names, small
+  functions.
+- **Consistent style:** one naming and formatting convention across the project.
+- **Typing:** annotate types where it aids clarity and safety.
+- **Error handling:** handle errors explicitly and log meaningfully; never
+  silently swallow.
+- **No dead code:** no unreachable paths, no commented-out code in commits.
+- **Docs in code:** docstrings for public functions and classes; comments only to
+  explain *why*, not *what*.
+
+## Tests & verification
+
+- **Verifiable from the start:** every core function should demonstrably work.
+- **Tests for logic:** cover the behaviour of each component with clear cases,
+  including edge cases.
+- **Reproducibility:** same input, same output.
+- **Proof on delivery:** show that the code runs (log, test, or sample output) —
+  never just claim it.
+
+## Version control
+
+- **Small, focused commits**, one logical change each, with a clear message.
+- **Conventional Commits:** `<type>(<scope>): <summary>` — imperative mood,
+  lower case, no trailing period; `!` and a `BREAKING CHANGE:` footer for
+  breaking changes.
+- **Never commit secrets** (keys, tokens, credentials, local config).
+- Maintain `.gitignore` for data, artifacts, and local config.
+
+## Security
+
+- **Secrets are off-limits:** never read or query them; reference them by name
+  only (see the hard rule above).
+- **No external networks** without explicit instruction.
+- **Least privilege:** request only the access necessary.
+- **Validate inputs**, especially at system boundaries.
+
+## Way of working
+
+- **Plan → implement → show → stop.** Present the result after each stage.
+- **Ask instead of guessing** when information is missing or ambiguous.
+- **Hold scope:** implement only the agreed goal of this stage.
+- **Keep changes traceable;** do not break existing behaviour without reason.
+- **Sensible order:** first make it run, then make it clean, then extend.
 
 ## Scope
 
