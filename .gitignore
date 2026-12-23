@@ -1,5 +1,5 @@
 backups
-PROJECT.md
+/PROJECT.md
 *.zip
 
 # Task working directories are generated from init-states/ on every run.
