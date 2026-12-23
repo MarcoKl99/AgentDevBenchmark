@@ -10,6 +10,20 @@
   // mirrors the file rules so the intent is also visible at the permission layer.
   "$schema": "https://opencode.ai/config.json",
 
+  // Project profile and the project's own contracts (benchmark definition and
+  // extension requirements), loaded into every session alongside the discovered
+  // AGENTS.md files. Benchmark target specs under init-states/ are inputs for
+  // the benchmarked agents, not instructions for developing this repository.
+  "instructions": [".opencode/PROJECT.md", "TASK.md", "EXTENSION.md"],
+
+  // The active team is the core lead, coder and reviewer; no domain
+  // specialists are enabled for this project.
+  "agents": {
+    "security": { "disabled": true },
+    "performance": { "disabled": true },
+    "ux-accessibility": { "disabled": true }
+  },
+
   "permissions": [
     { "action": "read", "resource": "*.env", "effect": "deny" },
     { "action": "read", "resource": "*.env.*", "effect": "deny" },
