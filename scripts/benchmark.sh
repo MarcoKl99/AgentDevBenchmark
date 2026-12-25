@@ -19,7 +19,8 @@
 #     "ollama/qwen4:35b-a3b-mlx-bf16"
 #
 # -n runs (default 1) repeats the full implement + judge cycle that many times
-# per model. Runs already on disk (results/<model-id>/<run-id>/metrics.json) are
+# per model. Runs already on disk
+# (<task-parent>/<results-name>/<model-id>/<run-id>/metrics.json) are
 # skipped, so raising -n resumes and only the missing runs are executed.
 #
 # Each model is processed in turn and each run is isolated: a failing run is
@@ -53,13 +54,15 @@
 #   exists), and each stage gets its own private, ephemeral data directory.
 #
 # After each run, the metrics are written to
-#   <task-parent>/results/<model-id>/<run-id>/metrics.json
+#   <task-parent>/<results-name>/<model-id>/<run-id>/metrics.json
 # and the judge verdict is moved to
-#   <task-parent>/results/<model-id>/<run-id>/JUDGE.md
+#   <task-parent>/<results-name>/<model-id>/<run-id>/JUDGE-<n>.md
+# where <results-name> is RESULTS_NAME (default `results`; the multi-agent
+# script uses `results-multi-agent`).
 #
 # The full event trace of each stage is kept alongside, one file per stage:
-#   <task-parent>/results/<model-id>/<run-id>/implementer.jsonl
-#   <task-parent>/results/<model-id>/<run-id>/judge.jsonl
+#   <task-parent>/<results-name>/<model-id>/<run-id>/implementer.jsonl
+#   <task-parent>/<results-name>/<model-id>/<run-id>/judge-<n>.jsonl
 # along with the implementer's attempts (attempts.log) and, when a stage fails,
 # the tail of its raw stream (<stage>.failure.log). Render a readable transcript
 # with scripts/render_stream.py.
@@ -71,6 +74,19 @@
 #
 # The judge command is selected per challenge:
 #   .opencode/commands/judge-<challenge>.md
+#
+# Implementer / output configuration (all default to the single-agent setup and
+# can be overridden with environment variables; scripts/benchmark_multi_agent.sh
+# uses them to run the static multi-agent implementer):
+# - IMPLEMENT_AGENT: OpenCode agent ID the implementer stage runs (default
+#   `build`, the built-in coding agent).
+# - IMPLEMENT_OVERLAY_DIR: directory copied into the implementer's read-only
+#   `.opencode` overlay before the run (default empty, so the implementer gets no
+#   agent definitions). The multi-agent script points it at its role agents.
+# - RESULTS_NAME: results directory name under the task's parent (default
+#   `results`); the multi-agent script uses `results-multi-agent` to keep its
+#   results separate.
+# - PROGRAM_NAME: program name shown in usage messages (default `benchmark.sh`).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -84,6 +100,13 @@ INIT_STATES_DIR="$REPO_ROOT/init-states"
 # Credentials file passed to the container with `docker --env-file` (plain
 # `KEY=value` lines). Git-ignored; see .env.example. Override with ENV_FILE.
 ENV_FILE="${ENV_FILE:-$REPO_ROOT/.env}"
+
+# Implementer agent ID, optional implementer overlay source directory, results
+# directory name and usage program name (see the header comments).
+IMPLEMENT_AGENT="${IMPLEMENT_AGENT:-build}"
+IMPLEMENT_OVERLAY_DIR="${IMPLEMENT_OVERLAY_DIR:-}"
+RESULTS_NAME="${RESULTS_NAME:-results}"
+PROGRAM_NAME="${PROGRAM_NAME:-benchmark.sh}"
 
 # Fixed session title for every stage. Setting it stops OpenCode from generating
 # one: that generation runs after the agent's turn and can fail the whole run
@@ -100,7 +123,10 @@ STAGE_TIMEOUT="${STAGE_TIMEOUT:-7200}"
 # Grace, in seconds, after OpenCode reports it is waiting on a background job
 # (`background_wait`) before the container is stopped. It gives a short-lived
 # background job time to finish; a server that never exits is stopped, so the
-# stage ends instead of hanging. Override with BACKGROUND_GRACE.
+# stage ends instead of hanging. A wait whose pending jobs are all subagents
+# (`kind: "subagent"`, normal for the multi-agent workflow, where subagents
+# always run in the background) is not a hang and is left to finish.
+# Override with BACKGROUND_GRACE.
 BACKGROUND_GRACE="${BACKGROUND_GRACE:-10}"
 
 # Database connection passed to the agent container, and the container that runs
@@ -113,8 +139,9 @@ DB_USER="${DB_USER:-benchmark}"
 DB_PASSWORD="${DB_PASSWORD:-benchmark}"
 DB_CONTAINER="${DB_CONTAINER:-ecommerce_postgres}"
 
-# Directory of the run currently being executed (results/<model-id>/run-N).
-# Set by execute_run; the per-stage event traces are written here.
+# Directory of the run currently being executed
+# (<results-name>/<model-id>/run-N). Set by execute_run; the per-stage event
+# traces are written here.
 RUN_DIR=""
 
 # Populated by run_implementer: how many attempts it needed and how long each
@@ -176,9 +203,12 @@ has_credential() {
 }
 
 # True when a stage's condensed trace ends with a completed turn: the last
-# step_finish has reason "stop". OpenCode can exit non-zero on a provider error
-# *after* that point (a post-completion request such as the session title), even
-# though the agent already finished its work.
+# step_finish has reason "stop", and the session is not still waiting on a
+# subagent. OpenCode can exit non-zero on a provider error *after* that point (a
+# post-completion request such as the session title), even though the agent
+# already finished its work. A trace that ends in a `background_wait` on
+# subagent jobs, however, was cut off while the subagents were still working
+# and must not be salvaged as complete.
 stage_completed() {
   local trace="$1"
   [[ -f "$trace" ]] || return 1
@@ -187,6 +217,7 @@ import json
 import sys
 
 last = None
+waiting_subagent = False
 for line in open(sys.argv[1], encoding="utf-8"):
     line = line.strip()
     if not line:
@@ -195,9 +226,18 @@ for line in open(sys.argv[1], encoding="utf-8"):
         event = json.loads(line)
     except ValueError:
         continue
-    if event.get("type") == "step_finish":
-        last = event.get("reason")
-sys.exit(0 if last == "stop" else 1)
+    etype = event.get("type")
+    if etype == "background_wait":
+        jobs = event.get("jobs")
+        waiting_subagent = bool(
+            isinstance(jobs, list) and jobs
+            and any(isinstance(job, dict) and job.get("kind") == "subagent" for job in jobs)
+        )
+    elif etype in ("step_start", "step_finish", "message", "tool", "reasoning"):
+        waiting_subagent = False
+        if etype == "step_finish":
+            last = event.get("reason")
+sys.exit(0 if last == "stop" and not waiting_subagent else 1)
 PY
 }
 
@@ -251,10 +291,48 @@ reset_db() {
   return 0
 }
 
+# True when the latest `background_wait` event in the raw stream is a genuine
+# hang: its pending jobs include a non-subagent job (e.g. a leftover dev server
+# with kind "shell") or there are no jobs at all. In OpenCode V2 subagents
+# always run in the background and the parent waits on them with kind
+# "subagent"; that is normal work, not a hang, so the watcher keeps waiting
+# (STAGE_TIMEOUT bounds a hung subagent). Candidate lines are piped to python on
+# stdin (not argv) and parsed newest-first, requiring a real top-level
+# `background_wait` event, so a tool output that merely echoes the string is
+# never mistaken for a wait.
+background_wait_is_hang() {
+  local raw="$1"
+  grep -a -F 'background_wait' "$raw" 2>/dev/null | tail -n 50 |
+    python3 -c '
+import json
+import sys
+
+def is_subagent(job):
+    return isinstance(job, dict) and job.get("kind") == "subagent"
+
+for line in reversed(sys.stdin.read().splitlines()):
+    line = line.strip()
+    if not line:
+        continue
+    try:
+        event = json.loads(line)
+    except ValueError:
+        continue
+    if not isinstance(event, dict) or event.get("type") != "background_wait":
+        continue
+    jobs = event.get("jobs")
+    if not isinstance(jobs, list) or not jobs or not all(is_subagent(job) for job in jobs):
+        sys.exit(0)  # genuine hang: non-subagent job or no jobs
+    sys.exit(1)  # waiting on subagents: keep waiting
+sys.exit(1)  # no real background_wait event: not a hang
+'
+}
+
 # Run the agent under the configured isolation. The first argument is the stage
 # (implementer|judge) and selects which project `.opencode` overlay is mounted
-# into the container: the implementer gets an empty overlay (it uses the
-# built-in `build` agent), the judge gets only its own agent definition. Neither
+# into the container: the implementer gets its configured agent overlay (empty
+# by default, so it uses the built-in `build` agent; or a copy of
+# IMPLEMENT_OVERLAY_DIR), the judge gets only its own agent definition. Neither
 # stage can read the other's instructions, and the prompt itself is always
 # passed as the message argument rather than mounted.
 # - container: only the task directory (plus a read-only stage overlay and
@@ -297,11 +375,13 @@ oc_run() {
   # example a dev server the agent started and left up — `opencode run` blocks
   # in `background_wait` forever. A watcher stops the container once that
   # happens, so the stage ends (and its measured time stays accurate) instead
-  # of hanging; the salvage check keeps the work it already finished.
+  # of hanging; the salvage check keeps the work it already finished. A
+  # `background_wait` whose pending jobs are all subagents is normal in the
+  # multi-agent workflow and is left to finish (STAGE_TIMEOUT bounds it).
   local container_name="opencode-bench-$$-$RANDOM"
   (
     while true; do
-      if grep -q '"type":"background_wait"' "$raw" 2>/dev/null; then
+      if background_wait_is_hang "$raw"; then
         sleep "$BACKGROUND_GRACE"
         docker stop "$container_name" >/dev/null 2>&1
         break
@@ -378,7 +458,7 @@ run_implementer() {
   for (( attempt = 1; attempt <= IMPLEMENT_ATTEMPTS; attempt++ )); do
     start=$SECONDS
     rc=0
-    oc_run implementer --model "$model" --agent build --auto \
+    oc_run implementer --model "$model" --agent "$IMPLEMENT_AGENT" --auto \
       "$(cat "$REPO_ROOT/.opencode/commands/implement.md")" || rc=$?
     elapsed=$((SECONDS - start))
     IMPLEMENT_ATTEMPTS_USED=$attempt
@@ -626,7 +706,7 @@ done
 shift $((OPTIND - 1))
 
 if [[ $# -lt 2 ]]; then
-  echo "usage: benchmark.sh [-n runs] <task-directory> <implement-model>..." >&2
+  echo "usage: $PROGRAM_NAME [-n runs] <task-directory> <implement-model>..." >&2
   exit 2
 fi
 
@@ -667,13 +747,18 @@ done
 mkdir -p "$TASK_DIR"
 
 TASK_DIR_ABS="$(cd "$TASK_DIR" && pwd -P)"
-RESULTS_DIR="$(dirname "$TASK_DIR_ABS")/results"
+RESULTS_DIR="$(dirname "$TASK_DIR_ABS")/$RESULTS_NAME"
 # Challenge name (the task directory's parent) selects the init state and the
 # matching judge command.
 CHALLENGE="$(basename "$(dirname "$TASK_DIR_ABS")")"
 JUDGE_COMMAND="$REPO_ROOT/.opencode/commands/judge-$CHALLENGE.md"
 if [[ ! -f "$JUDGE_COMMAND" ]]; then
   echo "error: no judge command for challenge '$CHALLENGE' ($JUDGE_COMMAND)" >&2
+  exit 2
+fi
+
+if [[ -n "$IMPLEMENT_OVERLAY_DIR" && ! -d "$IMPLEMENT_OVERLAY_DIR" ]]; then
+  echo "error: implementer overlay directory not found: $IMPLEMENT_OVERLAY_DIR" >&2
   exit 2
 fi
 
@@ -694,15 +779,19 @@ cat > "$CONTAINER_CONFIG" <<'EOF'
 }
 EOF
 
-# Per-stage project overlays: the implementer gets no agent definitions at all
-# (it uses the built-in `build` agent), the judge gets only its own agent. The
-# prompts are passed as the message argument, so neither stage can read the
-# other's instructions.
+# Per-stage project overlays: the implementer gets its configured agent overlay
+# (empty by default, so it uses the built-in `build` agent; or a copy of
+# IMPLEMENT_OVERLAY_DIR), the judge gets only its own agent. The prompts are
+# passed as the message argument, so neither stage can read the other's
+# instructions.
 IMPL_OPENCODE_DIR="$(mktemp -d "$TMP_BASE/opencode-impl.XXXXXX")"
 JUDGE_OPENCODE_DIR="$(mktemp -d "$TMP_BASE/opencode-judge.XXXXXX")"
 mkdir -p "$JUDGE_OPENCODE_DIR/agents"
 cp "$REPO_ROOT/.opencode/agents/judge.md" "$JUDGE_OPENCODE_DIR/agents/judge.md"
 trap 'rm -f "$CONTAINER_CONFIG"; rm -rf "$IMPL_OPENCODE_DIR" "$JUDGE_OPENCODE_DIR"' EXIT
+if [[ -n "$IMPLEMENT_OVERLAY_DIR" ]]; then
+  cp -a "$IMPLEMENT_OVERLAY_DIR/." "$IMPL_OPENCODE_DIR/"
+fi
 
 echo "==> Isolation: container ($CONTAINER_IMAGE)"
 

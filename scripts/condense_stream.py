@@ -6,13 +6,15 @@ per line to stdout, keeping only what matters for reviewing a run:
 
 * ``ts``   - the event timestamp,
 * ``type`` - the kind (``message``, ``tool``, ``reasoning``, ``step_start``,
-             ``step_finish``, ``error``, ``log``),
+             ``step_finish``, ``background_wait``, ``error``, ``log``),
 * the content: ``text`` for messages/reasoning, or ``tool`` + ``input``
   (arguments) + ``output`` + ``time`` for tool calls, plus ``tokens``/``cost`` on
   step ends. ``time`` is the tool's own ``start``/``end`` (kept for review).
+  ``background_wait`` keeps its pending jobs' ``kind`` and ``title``.
 
-Session/part/message ids and the duplicated tool metadata are dropped. Non-JSON
-lines (server logs) are kept verbatim as ``{"type": "log", ...}``.
+Session/part/message ids (including background job ids, which are session ids)
+and the duplicated tool metadata are dropped. Non-JSON lines (server logs) are
+kept verbatim as ``{"type": "log", ...}``.
 
 Usage:
     python3 scripts/condense_stream.py < raw.jsonl > condensed.jsonl
@@ -62,6 +64,19 @@ def condense(event: dict) -> dict:
         begin, end = timing.get("start"), timing.get("end")
         if isinstance(begin, (int, float)) and isinstance(end, (int, float)):
             out["time"] = {"start": begin, "end": end}
+    elif kind == "background_wait":
+        out["type"] = "background_wait"
+        jobs = event.get("jobs", part.get("jobs"))
+        if isinstance(jobs, list):
+            kept_jobs = []
+            for job in jobs:
+                if not isinstance(job, dict):
+                    continue
+                kept = {key: job[key] for key in ("kind", "title") if key in job}
+                if kept:
+                    kept_jobs.append(kept)
+            if kept_jobs:
+                out["jobs"] = kept_jobs
     elif kind == "error" or event.get("type") == "error":
         out["type"] = "error"
         out["error"] = event.get("error") or part.get("error") or {}

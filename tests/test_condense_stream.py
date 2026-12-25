@@ -65,6 +65,14 @@ def test_step_start_error_and_unknown():
     assert cs.condense({"type": "weird", "part": {"type": "mystery"}}) == {"ts": None, "type": "mystery"}
 
 
+def test_background_wait_keeps_job_kind_and_title_and_drops_id():
+    event = {"type": "background_wait", "timestamp": 7,
+             "jobs": [{"id": "ses_abc", "kind": "subagent", "title": "Plan the work"}]}
+    assert cs.condense(event) == {
+        "ts": 7, "type": "background_wait",
+        "jobs": [{"kind": "subagent", "title": "Plan the work"}]}
+
+
 def test_main_condenses_stream_and_keeps_non_json(monkeypatch, capsys):
     stream = "\n".join([
         "a plain log line",

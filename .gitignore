@@ -7,6 +7,7 @@ backups
 
 # Benchmark run results are generated locally and not committed.
 01-catalog-api/results/
+01-catalog-api/results-multi-agent/
 
 # Charts are rendered from the results by scripts/plot_results.py.
 charts/
