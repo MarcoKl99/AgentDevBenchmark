@@ -121,14 +121,42 @@ scripts/benchmark.sh -n <runs> 01-catalog-api/task \
   their `metrics.json`, so raising `-n` resumes instead of restarting.
 - A failing run is logged and the batch continues with the next one.
 
+### Static multi-agent
+
+The **static multi-agent** configuration (Planner, Developer, Tester, Reviewer)
+has the same interface and the identical judge panel:
+
+```bash
+scripts/benchmark_multi_agent.sh [-n runs] <task-directory> <implement-model>...
+```
+
+```bash
+# static multi-agent, N runs
+scripts/benchmark_multi_agent.sh -n <runs> 01-catalog-api/task "deepinfra/Qwen/Qwen4-Max#high"
+```
+
+An orchestrator primary agent delegates to the four role subagents; every
+agent runs on the model passed on the command line (subagents inherit it). The
+agent definitions live in `.opencode/multi-agent/agents/` and are mounted only
+into the implementer stage. Results are kept separate under
+`01-catalog-api/results-multi-agent/<model-id>/<run-id>/`.
+
+The orchestrator is read-only — `edit`, `shell` and `execute` (Code Mode) are
+denied — and delegates command execution and file changes to the background
+subagents. After launching a subagent it ends its turn and continues when a
+`<background-result kind="subagent">` message arrives; the prompt states this
+protocol explicitly because smaller models otherwise poll and never receive the
+result.
+
 ## How a run works
 
 Each run has two stages, each in its own container that sees **only the task
 directory** (the repository and the host home tree are unreachable):
 
-1. **Implement** — the given model, using the built-in `build` agent,
-   implements `task.md`. The prompt is fixed: *read `@AGENTS.md` and `@task.md`
-   and implement the given task.*
+1. **Implement** — the given model, using the built-in `build` agent (or the
+   static multi-agent orchestrator with its role subagents), implements
+   `task.md`. The prompt is fixed: *read `@AGENTS.md` and `@task.md` and
+   implement the given task.*
 2. **Judge** — an independent panel (default `GLM-5.3` and
    `DeepSeek-V4.1-Flash-1214`) evaluates the result. Each judge runs its own
    read-only session, never sees the implementation transcript, and ends with a
@@ -141,11 +169,12 @@ mounted. Ollama and PostgreSQL stay on the host and are reached through
 development work. A per-stage wall-clock limit (`STAGE_TIMEOUT`, default two
 hours) guards against hangs.
 
-Results land in `01-catalog-api/results/<model-id>/<run-id>/` — `metrics.json`,
-`JUDGE-<n>.md`, and a condensed trace per stage. The task directory and the
-database are reset before every run, so each starts from the same pristine state.
-The results directory is git-ignored; only the aggregated
-[`RESULTS.md`](RESULTS.md) is committed.
+Results land in `01-catalog-api/results/<model-id>/<run-id>/` for the
+single-agent configuration (or `results-multi-agent/` for the static multi-agent
+one) — `metrics.json`, `JUDGE-<n>.md`, and a condensed trace per stage. The task
+directory and the database are reset before every run, so each starts from the
+same pristine state. The results directories are git-ignored; only the
+aggregated [`RESULTS.md`](RESULTS.md) is committed.
 
 ## Methodology
 
@@ -190,6 +219,8 @@ Task 1 (Catalog API) results are in [`RESULTS.md`](RESULTS.md): nine model arms
 ├── .opencode/                          agent & prompt definitions
 │   ├── agents/
 │   │   └── judge.md                    read-only judge agent
+│   ├── multi-agent/
+│   │   └── agents/                     static multi-agent role agents
 │   ├── commands/
 │   │   ├── implement.md                implementer prompt
 │   │   └── judge-01-catalog-api.md     judge prompt + rubric
@@ -197,11 +228,13 @@ Task 1 (Catalog API) results are in [`RESULTS.md`](RESULTS.md): nine model arms
 ├── 01-catalog-api/                     Challenge 01 (Catalog API)
 │   ├── infrastructure/                 database (Docker Compose + init SQL)
 │   ├── results/                        generated runs (git-ignored)
+│   ├── results-multi-agent/            generated multi-agent runs (git-ignored)
 │   └── task/                           agent workspace (git-ignored)
 ├── docker/agent/Dockerfile             agent container image
 ├── init-states/01-catalog-api/         fixed starting files (task.md, AGENTS.md)
 ├── scripts/
 │   ├── benchmark.sh                    harness (implement + judge panel)
+│   ├── benchmark_multi_agent.sh        static multi-agent harness wrapper
 │   ├── process_results.py              mean/median + 95% CI aggregation
 │   ├── plot_results.py                 overview chart
 │   ├── condense_stream.py              condense the event stream into a trace

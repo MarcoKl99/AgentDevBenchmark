@@ -93,17 +93,20 @@ Never modify these; read them only as inputs:
 ├── .opencode/
 │   ├── PROJECT.md                         project profile (this file)
 │   ├── agents/judge.md                    read-only judge agent
+│   ├── multi-agent/agents/                static multi-agent role agents
 │   ├── commands/implement.md              implementer prompt
 │   ├── commands/judge-01-catalog-api.md   judge prompt + rubric
 │   └── opencode.jsonc                     secret-protection policy
 ├── 01-catalog-api/
 │   ├── infrastructure/                    PostgreSQL (compose + init SQL)
 │   ├── results/                           generated runs (git-ignored)
+│   ├── results-multi-agent/               generated multi-agent runs (git-ignored)
 │   └── task/                              agent workspace (git-ignored)
 ├── docker/agent/Dockerfile                agent container image
 ├── init-states/01-catalog-api/            fixed starting files (task.md, AGENTS.md)
 ├── scripts/
 │   ├── benchmark.sh                       harness (implement + judge panel)
+│   ├── benchmark_multi_agent.sh           static multi-agent harness wrapper
 │   ├── process_results.py                 mean/median + 95% CI aggregation
 │   ├── plot_results.py                    overview chart
 │   ├── condense_stream.py                 condense event stream into a trace
@@ -118,6 +121,10 @@ Never modify these; read them only as inputs:
 
 - `scripts/benchmark.sh [-n runs] <task-directory> <implement-model>...` — main
   harness: implementer stage, then independent judge panel, per model and run.
+- `scripts/benchmark_multi_agent.sh [-n runs] <task-directory> <implement-model>...`
+  — same harness with the static multi-agent implementer (orchestrator +
+  planner/developer/tester/reviewer subagents, all on the passed model); same
+  judge panel, results under `results-multi-agent/`.
 - `scripts/process_results.py <model-results-dir>` → `metrics_processed.json`;
   `scripts/plot_results.py` → `charts/overview.png`.
 - `scripts/render_stream.py` and `scripts/condense_stream.py` — stdin/stdout
@@ -176,6 +183,9 @@ Exact commands, as defined by the repository (no substitutions):
 - **Run the benchmark:**
   `scripts/benchmark.sh [-n runs] <task-directory> <implement-model>...`
   e.g. `scripts/benchmark.sh -n 5 01-catalog-api/task "deepinfra/Qwen/Qwen4-Max#high"`
+- **Run the static multi-agent benchmark:**
+  `scripts/benchmark_multi_agent.sh [-n runs] <task-directory> <implement-model>...`
+  e.g. `scripts/benchmark_multi_agent.sh -n 5 01-catalog-api/task "deepinfra/Qwen/Qwen4-Max#high"`
 - **Start the challenge database:**
   `cd 01-catalog-api/infrastructure && docker compose up -d`
 - **Process results:**
@@ -215,7 +225,7 @@ enabled; all three stay dormant (and are disabled in
 
 The smallest set of checks that proves a piece of work is correct and complete:
 
-- `uv run pytest -q` passes locally (currently 50 tests) — the same command CI
+- `uv run pytest -q` passes locally (currently 63 tests) — the same command CI
   runs.
 - Any changed script or command was actually executed and its output observed;
   no claim without proof.
